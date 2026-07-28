@@ -1,0 +1,9 @@
+{
+  "name": "agent-plugins-marketplace",
+  "owner": {
+    "name": "test3207",
+    "url": "https://github.com/test3207"
+  },
+  "description": "copilot-toolkit tools packaged as installable plugins for VS Code Agent plugins and Claude Code.",
+  "plugins": []
+}
