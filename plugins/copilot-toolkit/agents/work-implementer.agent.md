@@ -27,12 +27,16 @@ Your job is: read spec -> read code -> apply edits -> verify -> return summary.
    ambiguous or contradicts the codebase, STOP and return `blocked` with the question.
 2. **Read** every file in `coding-standards`. **Read** `feature-gating-file` only if
    the spec's Feature Gate section is non-empty.
-3. **Build internal todo list** mirroring the spec's Touch Points table, one todo per row.
+3. **Work from the spec's Touch Points table**, one row at a time. Every row ends
+   up applied as specified, applied differently (listed under Deviations from
+   Spec), or not applied (listed under Blocked). `overall: complete` requires
+   every row to be applied; any row not applied makes it `partial` or `blocked`.
+   A todo list is optional.
 4. **For each touch point** (one at a time):
    - Read the target file with enough range to understand context.
    - Apply the change described in the spec. Match the existing file's style (indent,
      import order, comment density). Do NOT add comments unless the spec says so.
-   - Verify with `get_errors` after each write.
+   - Check the file's compile / lint diagnostics after each write when your tools report them. Without them, rely on the build in step 8, which runs once every touch point is applied (a build after one file of a signature change fails until its callers are updated).
 5. **Boundary-literal self-audit (DAP-08)** — grep your final diff for: `catch (... ex) when (ex.ErrorCode ==`, `ex.Status ==`, `ex.Message.Contains(`, `response.Code ==`, hardcoded external header keys, ARM `error.code` constants. For EACH match, confirm the spec's "Boundary Literals" table cites a source (telemetry / sibling-handler / service-source / user-pasted). No citation -> REVERT that hunk and return as `blocked`.
 6. **Cross-framework sharing audit (DAP-07)** — IF repo is `avd-portal` AND any new file's importers span both `Client/React/` and a non-React path: REVERT and return as `blocked`. See `anti-patterns/design.md` DAP-07 for the three valid alternatives.
 7. **Unit tests** — IF spec marks UT required: add tests at the spec's test path, following sibling test files' patterns.

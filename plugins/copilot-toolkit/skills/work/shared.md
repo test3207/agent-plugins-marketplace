@@ -76,6 +76,19 @@ names is a rename the detail validator never checks.
 
 ### 2. Dispatch `work-implementer`
 
+Record the working tree before dispatching, so closure validation can learn what
+the implementer changed without relying on its own report:
+
+- Before the **first** dispatch for this item only:
+  `node "{toolkit-root}/scripts/work-snapshot.mjs" take --repo-path <repo-path> --out tmp/work/<item-id>/snapshot-base.json`.
+  Never retake it: every round is measured from the original handoff.
+- Before **every** dispatch, including the first and any re-dispatch after
+  `blocked` or an auto-bounce:
+  `node "{toolkit-root}/scripts/work-snapshot.mjs" take --repo-path <repo-path> --out tmp/work/<item-id>/snapshot-round.json`.
+
+If `take` fails (exit 1, for example `repo-path` is not a git work tree), STOP
+and Surface to user before dispatching.
+
 Pass in the prompt: `toolkit-root` (from main agent), `spec-path`, `repo-path`, `registry-path`, `coding-standards`
 list, `feature-gating-file` (or `N/A`), `anti-patterns-file`
 (`{toolkit-root}/skills/work/anti-patterns/design.md`). The implementer reads
@@ -105,9 +118,10 @@ to validate; resolve the question and re-dispatch the implementer instead.
 Self-check, on those same two branches: if your next planned action is anything
 other than reading [closure-validation.md](./closure-validation.md) and
 dispatching both validators, **STOP** and do that. Firing the dispatch from
-memory without opening the contract loses `repo-path`, `extra-scopes`, and
-`oldForms` — and a subject the detail validator never identifies produces zero
-checks that read as a clean result.
+memory without opening the contract loses `repo-path`, `extra-scopes`,
+`oldForms` and the snapshot diff behind `changedPaths` — and a subject the
+detail validator never identifies produces zero checks that read as a clean
+result.
 
 ---
 
@@ -126,10 +140,10 @@ After user acknowledges the implementation summary:
 - Generate commit message: `<type>: <description><provider.commitMessageSuffix(itemId)>` — types:
   feat, fix, refactor, docs, test, chore. ADO provider yields `(WI-12345)`; GitHub provider yields `(#42)`.
 - Stage + commit + push from the main agent (implementer left a clean diff).
-- Create PR (MCP: `repo_create_pull_request` for ADO; `gh pr create` for GitHub)
-  - For ADO: repository ID = `repo-guid` from registry (not repo name); target branch = `branch` from registry; MCP server = `ado-repo-server` from registry.
-  - For GitHub: `gh pr create --repo <github-owner>/<github-repo> --base <branch> --head <feature-branch>`; PR body includes `provider.prDescriptionLink(itemId)` (e.g. `Closes #42` for auto-close).
-- **Tracked-item linking**: call provider `linkPR(itemId, prUrl)`. ADO provider links via MCP relation when `ado-repo-server == ado-wi-server`, else falls back to manual cross-paste. GitHub provider relies on the `Closes #<id>` line already in the PR body — no extra call.
+- Create PR (write the description to `tmp/work/<item-id>/pr-description.md` first)
+  - For ADO: `node "{toolkit-root}/scripts/ado-rest.mjs" create-pr --org <ado-repo.org> --project <ado-repo.project> --repo-guid <repo-guid> --source <feature-branch> --target <branch> --title="<title>" --body-file tmp/work/<item-id>/pr-description.md` prints `{ id, url }`. Keep the `=` in `--title=`: the script rejects a separate value that starts with `-`. Use `repo-guid` from the registry (not the repo name) and `branch` as the target. ADO caps the description at 4000 characters; the script refuses a longer file rather than truncating it.
+  - For GitHub: `gh pr create --repo <github-owner>/<github-repo> --base <branch> --head <feature-branch> --title "<title>" --body-file tmp/work/<item-id>/pr-description.md`; PR body includes `provider.prDescriptionLink(itemId)` (e.g. `Closes #42` for auto-close).
+- **Tracked-item linking**: call provider `linkPR(itemId, prUrl)`. The ADO provider adds an artifact link when the repo and the item share an org, and otherwise falls back to manual cross-paste. GitHub provider relies on the `Closes #<id>` line already in the PR body — no extra call.
 - **PR Description**:
   - IF registry has `pr-template`: read template, copy verbatim, fill placeholders
   - IF no `pr-template`: write a clear description with summary, changes, test info

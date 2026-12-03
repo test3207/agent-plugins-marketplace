@@ -16,6 +16,7 @@ Review a pull request end-to-end. Host-agnostic body; PR-host-specific recipes (
 When NOT to use it:
 
 - Neither resolution path produced a repo context — the git remote host is unsupported (`platform == unknown`) AND no registry entry / `.github/pr-review.json` exists. Ask the caller to add one.
+- The PR URL names a repository that no registry entry matches and that is not the checkout the review runs in. Derive mode cannot review it; ask the caller to register it or to run the review from its checkout.
 
 ## Inputs
 
@@ -24,7 +25,7 @@ When NOT to use it:
 - `toolkit-root` — the toolkit runtime directory resolved in Step 0. The skill threads this value to every subagent so each one can locate its `{toolkit-root}/skills/pr-review/...` references at runtime.
 - `prId` — numeric PR id.
 - `repo` — repo name (from the matched registry entry in registry mode, or `repoName` from the derived git remote in derive mode).
-- `repoContext` — identical shape in both modes: `path`, `targetBranch`, `pr-platform`, `ado-repo-server` + `repo-guid` (if ADO), coding-standards list (registry list, or language-autodetected in derive mode), anti-pattern allowlist.
+- `repoContext` — identical shape in both modes: `path`, `targetBranch`, `pr-platform`, `repo-guid` (if ADO), coding-standards list (registry list, or language-autodetected in derive mode), anti-pattern allowlist.
 - `post-mode` — `confirm` (default) | `auto` | `skip`, via `scripts/pr-review-config.mjs`. Gates Step 9.2: `confirm` asks before posting, `auto` posts unattended, `skip` never posts. See [Machine-local `.github/pr-review.local/`](#machine-local-githubpr-reviewlocal).
 
 ## Quick Reference
@@ -32,9 +33,9 @@ When NOT to use it:
 | Item | Value |
 | ---- | ----- |
 | Tool name | `pr-review` |
-| Tool version | `v3.7.0` |
-| Working dir | `pr-review/{repo}/{prId}/sections/*.md` per-section files; `pr-review/{repo}/{prId}/review.md` is the terminal-concat artifact; the persisted diff is `pr-review/{repo}/{prId}/diff.txt`. All OUTPUT lives under `pr-review/`, which the skill self-ignores via a generated `pr-review/.gitignore` (`*`) on first run -- portable, needs no consumer root `.gitignore` or sync. The PR source branch is checked out into an isolated, SEARCHABLE worktree at `pr-review-worktree/{repo}/{prId}/worktree*/` (Step 3, via `scripts/pr-review-worktree.mjs`; primary suffix `worktree`, fallback `-2` through `-10` if the primary path is still held by an editor) -- a SEPARATE, NON-ignored tree so VS Code grep / file / semantic search reach it directly. Orphan-state leaves from prior runs that could not be deleted are swept on the next setup. Reviews never mutate the user's working tree and reviews of different PRs run in parallel. Every git call runs against `{repoContext.path}` (`git -C`), so the reviewed repo may be the workspace root (plugin mode) or a submodule (L2 mode). |
-| Providers | [providers/ado.md](./providers/ado.md), [providers/github.md](./providers/github.md). Add a new file under `providers/` for new hosts; no workflow edits required. |
+| Tool version | `v3.8.1` |
+| Working dir | `pr-review/{repo}/{prId}/sections/*.md` per-section files; `pr-review/{repo}/{prId}/review.md` is the terminal-concat artifact; the persisted diff is `pr-review/{repo}/{prId}/diff.txt`. All OUTPUT lives under `pr-review/`, which the skill self-ignores via a generated `pr-review/.gitignore` (`*`) on first run -- portable, needs no consumer root `.gitignore` or sync. The PR source branch is checked out into an isolated, SEARCHABLE worktree at `pr-review-worktree/{repo}/{prId}/worktree*/` (Step 3, via `scripts/pr-review-worktree.mjs`; primary suffix `worktree`, fallback `-2` through `-10` if the primary path is still held by an editor) -- a SEPARATE, NON-ignored tree so workspace search tools reach it directly. Orphan-state leaves from prior runs that could not be deleted are swept on the next setup. Reviews never mutate the user's working tree and reviews of different PRs run in parallel. Every git call runs against `{repoContext.path}` (`git -C`), so the reviewed repo may be the workspace root (plugin mode) or a submodule (L2 mode). |
+| Providers | [providers/ado.md](./providers/ado.md), [providers/github.md](./providers/github.md). Add a new file under `providers/` for new hosts, plus its credential probe in `scripts/preflight.mjs`; no workflow edits required. |
 | Subagents | `.github/agents/pr-logic-reviewer.agent.md` (7a) · `.github/agents/pr-impact-analyzer.agent.md` (7b) · `.github/agents/pr-quality-checker.agent.md` (7c) · `.github/agents/pr-finding-validator.agent.md` (7d). When the toolkit runs as an installed plugin, agent names carry the plugin prefix, for example `copilot-toolkit:pr-logic-reviewer`. |
 
 ## Input Resolution (Step 0)
@@ -44,16 +45,16 @@ This skill is its own entry point; run Step 0 before anything else. Two modes, o
 0. Resolve `toolkit-root`, the toolkit runtime directory (it contains `plugin.json`, `skills/`, `agents/`, `scripts/` and `templates/`): (1) the directory two levels above this skill's own directory, when it contains `scripts/` (an installed plugin, or a runtime read in place); else (2) `.copilot-toolkit/build` in the workspace (submodule mount); else (3) `build` (self-hosted toolkit checkout). If none contains `plugin.json`, STOP: the runtime is not built; tell the user to run `node .copilot-toolkit/install/init.mjs --build` (self-hosted toolkit checkout: `node install/init.mjs --build` from its root). Consumer-owned paths stay relative to the caller cwd. If the input is `my prs`, run [my prs](#my-prs) now instead of steps 1-6.
 1. Parse the input ID / URL via `node "{toolkit-root}/scripts/parse-input.mjs" "<input>"`.
 2. **Registry-first**: read `.github/prompts/workflows/registry/index.md` and try to match the repo. If matched, read `.github/prompts/workflows/registry/<matched-repo>.md` for full metadata → `repoContext` (registry mode; unchanged behavior).
-3. **Derive-fallback** (only when no registry index exists, or no entry matches): build `repoContext` at runtime — `node "{toolkit-root}/scripts/derive-repo-context.mjs" "$(git --no-pager remote get-url origin)"` for `{ platform, org/project/repoName | owner/repoName }`; set `pr-platform` = derived `platform`, `repo` = `repoName`, `path = .`; then merge any [`.github/pr-review.json`](#optional-githubpr-reviewjson) fields; auto-detect coding-standards / anti-pattern language packs from the diff (see [steps/analyze.md](./steps/analyze.md) Step 6). If `platform == unknown` and no config file supplies one, STOP.
+3. **Derive-fallback** (only when no registry index exists, or no entry matches): build `repoContext` at runtime — `node "{toolkit-root}/scripts/derive-repo-context.mjs" "$(git --no-pager remote get-url origin)" "<input>"` for `{ platform, org/project/repoName | owner/repoName }`. Derive mode reviews only the checkout it runs in: if the output has `mismatch: true` (exit code 3), the input URL names another repository, so STOP and show its `message`. Do not clone that repository or review it from elsewhere. Otherwise set `pr-platform` = derived `platform`, `repo` = `repoName`, `path = .`; then merge any [`.github/pr-review.json`](#optional-githubpr-reviewjson) fields; auto-detect coding-standards / anti-pattern language packs from the diff (see [steps/analyze.md](./steps/analyze.md) Step 6). If `platform == unknown` and no config file supplies one, STOP.
 4. Read `repoContext.pr-platform` (default `ado`). Load [providers/{pr-platform}.md](./providers/) — every PR-host-specific recipe (fetch, post, URL format, auto-link rules) comes from this file. The workflow body is host-agnostic.
-5. **Preflight + access method**: run `node "{toolkit-root}/scripts/preflight.mjs" --platform {pr-platform} --mcp-configured <true when repoContext resolved an ado-repo-server AND that server's tools are available in this session, else false>`. The toolkit ships no MCP configuration, so naming a server in the registry does not make it reachable -- check the session's actual tools. Resolve the provider access method (`ado-access` / `gh-access`) = `.github/pr-review.json` override else the report's `access.recommended`. A missing hard dep (node / git, or the platform credential `az`/`gh`) STOPS with remediation -- there is no offline mode. See [providers/{pr-platform}.md](./providers/) → `accessMethods`.
+5. **Preflight + access method**: run `node "{toolkit-root}/scripts/preflight.mjs" --platform {pr-platform}`. ADO always uses REST; for GitHub resolve `gh-access` = `.github/pr-review.json` override else the report's `access.recommended`. A missing hard dep (node / git, or the platform credential `az`/`gh`) STOPS with remediation -- there is no offline mode. See [providers/{pr-platform}.md](./providers/) → `accessMethods`.
 6. **Post-mode**: translate a command flag `--auto` / `--confirm` / `--skip-post` to `auto` / `confirm` / `skip`, then run `node "{toolkit-root}/scripts/pr-review-config.mjs" resolve --repo-path {path} [--post-mode <translated value>]` → `postMode` (`confirm` default | `auto` | `skip`), which gates Step 9.2. Precedence: CLI `--auto`/`--confirm`/`--skip-post` > machine-local `.github/pr-review.local/config.json` > `confirm`. On `firstRun: true`, surface the returned `notice` once. See [Machine-local `.github/pr-review.local/`](#machine-local-githubpr-reviewlocal).
 
 ## my prs
 
 1. Read `.github/prompts/workflows/registry/index.md` to get all repos.
-2. For each repo: read its registry entry and list the caller's open PRs through the matched provider (for ADO: `repo_list_pull_requests_by_repo_or_project` with `created_by_me: true` on the registry's `ado-repo-server`, using `repo-guid`).
-3. Display the combined list with repo name, ID, title, created date and status, then let the user pick one to review and continue Step 0 from step 1 with that PR's id.
+2. For each repo: read its registry entry, load [providers/{pr-platform}.md](./providers/) and run its `listMyPrs` recipe for that repository.
+3. Display the combined list with repo name, ID, title, created date and whether it is a draft, then let the user pick one to review and continue Step 0 from step 1 with that PR's id.
 
 ## Optional `.github/pr-review.json`
 
@@ -62,18 +63,17 @@ A consumer-owned file at the **reviewed repo's** root, used only in derive mode 
 ```jsonc
 {
   "pr-platform": "ado",            // override the derived platform if needed
-  "ado-repo-server": "ado-1",      // MCP logical server name for ADO repo ops (not derivable)
-  "ado-access": "auto",            // auto|mcp|rest (GitHub: gh-access auto|cli|rest) — override the preflight-resolved access method
+  "gh-access": "auto",             // GitHub only: auto|cli|rest — override the preflight-resolved access method (ADO always uses REST)
   "repo-guid": "<guid>",            // skip the REST "get repo by name" lookup if known
   "resource-guid": "<guid>",        // sovereign-cloud resource id (not derivable)
   "tenant": "<tenant-guid>",        // sovereign-cloud tenant (not derivable)
   "target-branch": "main",          // override; normally taken from the PR object
   "coding-standards": ["common.md", "typescript.md"],  // override language autodetect
-  "anti-pattern-allowlist": ["semantic.md", "control-flow.md"],  // restrict groups
+  "anti-pattern-allowlist": ["semantic.md", "control-flow.md"],  // restrict groups (naming semantic.md also loads dataflow.md)
   "pr-template": ".github/pull_request_template.md",   // enable template checks
   "worktree": {                     // OPT-IN worktree enrichment (TRUSTED repos only; default OFF)
     "submodules": false,            // false | true | "recursive" — `git submodule update --init [--recursive]` in the worktree
-    "setup": ["npm ci"]             // shell commands run in the worktree so subagents get type info (get_errors, listCodeUsages)
+    "setup": ["npm ci"]             // shell commands run in the worktree so subagents get type info (compile errors, find references)
   }
 }
 ```
@@ -109,17 +109,15 @@ Orchestration entry point is [workflow.md](./workflow.md); it indexes three step
 - `decision.md` — main agent reads in Step 8 for verdict + Action Items gates.
 - `tags.md` — canonical Action-Item tag taxonomy; the tag allowlist is inlined into each producer's output-format section, so subagents need not load `tags.md` in full. Consumers (finalize / decision / reference / rules / anti-patterns) point to it for tag meaning, sort, and rendering.
 
-## Todo-Driven Execution
-
-**BEFORE any review action, create a todo list using `manage_todo_list`.**
+## Step-by-Step Execution
 
 ```
 1. Read workflow.md to get the orchestrator + step file index.
-2. Create todo list with ALL steps 0–9 from the Flow Summary (one todo per step / sub-step).
-3. Before each step's todo, read the matching step file (steps/prep.md / steps/analyze.md / steps/finalize.md) if not yet loaded.
-4. Execute steps ONE BY ONE, marking progress.
-5. Never skip steps or execute without todo tracking.
+2. Before each step, read the matching step file (steps/prep.md / steps/analyze.md / steps/finalize.md) if not yet loaded.
+3. Execute steps 0–9 of the Flow Summary ONE BY ONE, in order. Never skip a step.
 ```
+
+The review is finished when all of Step 9 has run, including the 9.3 worktree cleanup, which runs even when posting is declined, skipped or fails. A todo list is optional: keep one when it helps or the user asks for it, but no step waits on it, and every gate applies whether or not you track it.
 
 **Key Principle**: Check out the PR source branch into an isolated git worktree (parallel-safe; never touches the user's working tree); subagents do deep analysis in their own contexts and write directly to section files. Main agent never reads source files inline; main agent never reads back full subagent payloads.
 
@@ -132,8 +130,8 @@ When posting review comments to PR:
    - `auto`: run `postComment` immediately, no prompt (full hands-off).
    - `skip`: never post; report the local `pr-comment.md` path only.
 
-   The provider's `postComment` recipe (Step 9.2) posts ONE resolvable comment/thread: ADO `repo_create_pull_request_thread` (MCP-first); GitHub a file-anchored **review comment** via `github-rest.mjs post-review-comment` (`subject_type=file`, terminal-only so the body never enters main-agent context). Worktree cleanup (Step 9.3) runs regardless of mode.
-2. **Fallback** — only if the primary path fails: use the provider's documented fallback (ADO: terminal REST `POST .../threads`, body never enters main-agent context; GitHub: an automatic fall-through to a plain — non-resolvable — issue comment when the review-comment anchor is unavailable). Always create NEW comment / thread, never reply.
+   The provider's `postComment` recipe (Step 9.2) posts ONE resolvable comment/thread: ADO a new PR thread via `ado-rest.mjs post-comment`; GitHub a file-anchored **review comment** via `github-rest.mjs post-review-comment` (`subject_type=file`, terminal-only so the body never enters main-agent context). Worktree cleanup (Step 9.3) runs regardless of mode.
+2. **Fallback** — only where the provider documents one (GitHub: an automatic fall-through to a plain — non-resolvable — issue comment when the review-comment anchor is unavailable). ADO has a single REST path; if it fails, report the error and the local `pr-comment.md` path. Always create NEW comment / thread, never reply.
 3. **AI attribution header is built INTO the section template** (see [reference.md](./reference.md) → PR Comment section file template):
 
    ```text

@@ -27,9 +27,9 @@ This skill is its own entry point: `/tool-dev <action> <name> [user request text
 - `name` — tool name.
 - `user request text` — the freeform sentence after `/tool-dev <action> <name>`, plus any PR / WI / comment the user attached (used by the Confirm Design Gate to classify update intent, not the `action` word alone).
 
-## **WARNING**: Todo-Driven Execution
+## **WARNING**: Run Every Step
 
-**BEFORE any file write, tool call, or terminal command, you MUST create a todo list using `manage_todo_list` that mirrors the chosen action's step list verbatim (For "create": 6 steps; For "update": 6 steps; For "review": 7 steps).** Mark in-progress → completed one at a time. The task is done **only when every todo is completed** — do not stop after the last code edit. No exceptions.
+**Run every step of the chosen action's list below, in order (For "create": 6 steps; For "update": 6 steps; For "review": 7 steps).** The task is done only when every step has run or its condition did not apply — for "update" that includes the open PR of step 6 — so do not stop after the last code edit. A todo list is optional: keep one when it helps or the user asks for it, but no step waits on it, and every gate applies whether or not you track it.
 
 ## Rules
 
@@ -45,12 +45,11 @@ This skill is its own entry point: `/tool-dev <action> <name> [user request text
   - **Subagent-loaded / on-demand** (reference, rules, anti-patterns, decision tables, schemas): no hard limit — fresh window per dispatch. Budget by readability instead.
 - **Anti-patterns / rules / catalogs live in separate files** — NEVER inline anti-pattern catalogs, smell lists, or rule sets into a main-agent-loaded workflow or prompt. They go in `<skill>/anti-patterns/*.md` or `rules.md` and are loaded by subagents (or by the main agent on explicit step-scoped trigger).
 - **Least-privilege tools** — each agent file declares only needed tools (skills cannot declare tools).
-- **External-endpoint integration (runtime ≠ metadata)** — adding or changing an external endpoint the agent must reach (new Kusto cluster / database, new ADO org, new ICM tenant, new MCP service) requires updates in **all four** layers in the same commit:
-  1. `.vscode/mcp.json` — server entry (separate entry per fixed endpoint is preferred over a re-prompted `${input:...}`)
-  2. `.github/copilot-instructions.md` — `## MCP Server Mapping` table
-  3. The consuming agent's `tools:` frontmatter, when it restricts tools — exact tool names (e.g. `<kusto-server-name>/execute_query`)
-  4. The registry / reference doc — point to the new server by name
-  Registry metadata alone is **not** enough — without the MCP server entry the agent cannot reach the endpoint at runtime. Self-check: "If I asked a fresh agent to act on this new metadata, would it have a working tool call?" — if no, layers 1-3 are missing.
+- **External-endpoint integration (runtime ≠ metadata)** — adding or changing an external endpoint the agent must reach (new Kusto cluster / database, new ADO org, new ICM tenant, new service) requires, in the same commit:
+  1. A working runtime path — the script or CLI call the recipe runs against the endpoint (for example `scripts/ado-rest.mjs` with the new `--org`), and the credential it needs. A consumer may reach its own endpoints through an MCP server it configures; toolkit tools do not ship, name or require one.
+  2. Whatever restricts the consuming agent, updated to allow that path (for example its `tools:` frontmatter).
+  3. The registry / reference doc — point to the endpoint.
+  Registry metadata alone is **not** enough — without a runtime path the agent cannot reach the endpoint. Self-check: "If I asked a fresh agent to act on this new metadata, would it have a working call?" — if no, layer 1 or 2 is missing.
 - **Extensibility gate (two triggers)**:
   1. Before creating a new knowledge file: will it grow? Open-ended + subset access -> directory + index from start.
   2. **IF a tool already has 3+ files under a workflow / skill dir (flat) AND you are adding another → must restructure into a subdir first.** Flat accumulation is the #1 source of tool-dir drift.

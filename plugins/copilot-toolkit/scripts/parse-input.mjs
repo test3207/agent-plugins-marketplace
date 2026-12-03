@@ -1,18 +1,15 @@
 // Parse user input (URL or raw ID) into structured JSON.
 // Usage: node scripts/parse-input.mjs "<input>"
-// Output: JSON { type, id, org?, project?, repoName? }
+// Output: JSON { type, id, org?, project?, owner?, repoName? }
+// derive-repo-context.mjs imports parseInput() to read the repository a PR URL names.
 
-const input = process.argv[2];
-
-if (!input) {
-  console.error(JSON.stringify({ error: "No input provided" }));
-  process.exit(1);
-}
+import { pathToFileURL } from "node:url";
+import { parseCli, UsageError } from "./cli-args.mjs";
 
 const patterns = [
   // ADO PR: https://<org>.visualstudio.com/<project>/_git/<repo>/pullrequest/<id>
   {
-    regex: /^https?:\/\/(\w+)\.visualstudio\.com\/(?:DefaultCollection\/)?([^/]+)\/_git\/([^/]+)\/pullrequest\/(\d+)/i,
+    regex: /^https?:\/\/([^./@]+)\.visualstudio\.com\/(?:DefaultCollection\/)?([^/]+)\/_git\/([^/]+)\/pullrequest\/(\d+)/i,
     extract: (m) => ({ type: "pr", id: m[4], org: m[1], project: m[2], repoName: m[3] }),
   },
   // ADO PR (dev.azure.com): https://dev.azure.com/<org>/<project>/_git/<repo>/pullrequest/<id>
@@ -32,7 +29,7 @@ const patterns = [
   },
   // ADO WI: https://<org>.visualstudio.com/<project>/_workitems/edit/<id>
   {
-    regex: /^https?:\/\/(\w+)\.visualstudio\.com\/(?:DefaultCollection\/)?([^/]+)\/_workitems\/edit\/(\d+)/i,
+    regex: /^https?:\/\/([^./@]+)\.visualstudio\.com\/(?:DefaultCollection\/)?([^/]+)\/_workitems\/edit\/(\d+)/i,
     extract: (m) => ({ type: "wi", id: m[3], org: m[1], project: m[2] }),
   },
   // ADO WI (dev.azure.com): https://dev.azure.com/<org>/<project>/_workitems/edit/<id>
@@ -54,24 +51,34 @@ if (icmHostPattern) {
   });
 }
 
-let result = null;
-
-for (const { regex, extract } of patterns) {
-  const match = input.match(regex);
-  if (match) {
-    result = extract(match);
-    break;
+export function parseInput(input) {
+  for (const { regex, extract } of patterns) {
+    const match = input.match(regex);
+    if (match) return extract(match);
   }
-}
-
-if (!result) {
   // Raw number
   const numMatch = input.trim().match(/^(\d+)$/);
-  if (numMatch) {
-    result = { type: "unknown", id: numMatch[1] };
-  } else {
-    result = { type: "error", message: "Unrecognized input format" };
+  if (numMatch) return { type: "unknown", id: numMatch[1] };
+  return { type: "error", message: "Unrecognized input format" };
+}
+
+// Returns { input } or { problem }. The positional comes from the parser, so `-- <input>` works.
+function cliInput(argv) {
+  try {
+    const [input] = parseCli(argv, { positionals: [0, 1] }).positionals;
+    return input ? { input } : { problem: "No input provided" };
+  } catch (error) {
+    if (!(error instanceof UsageError)) throw error;
+    return { problem: error.message };
   }
 }
 
-console.log(JSON.stringify(result));
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const { input, problem } = cliInput(process.argv.slice(2));
+  if (problem) {
+    console.error(JSON.stringify({ error: problem }));
+    process.exitCode = 1;
+  } else {
+    console.log(JSON.stringify(parseInput(input)));
+  }
+}

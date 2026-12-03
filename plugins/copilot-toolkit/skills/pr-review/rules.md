@@ -22,8 +22,8 @@ Quick reference for PR review criteria, code smells, and consumer-gated rules.
 
 | Smell | Description | Detection |
 | ----- | ----------- | --------- |
-| Duplicate Code | Same logic repeated in multiple places | grep_search for similar patterns. **Exception**: KO/React parallel implementations are expected (frameworks cannot share code). Only flag if logic is inconsistent between the two. |
-| `any` Type Abuse | TypeScript `any` used without justification | grep_search `: any` |
+| Duplicate Code | Same logic repeated in multiple places | Text search for similar patterns. **Exception**: KO/React parallel implementations are expected (frameworks cannot share code). Only flag if logic is inconsistent between the two. |
+| `any` Type Abuse | TypeScript `any` used without justification | Text search for `: any` |
 | Missing Error Handling | try/catch missing for async operations | Check all await/Promise |
 | God Component | Component doing too many things | File > 300 lines, many responsibilities |
 | Semantic Contract Violation | Shared function's meaning changes, consumers assume old semantics | See [BAP-01](anti-patterns/semantic.md#bap-01-semantic-contract-violation) |
@@ -32,6 +32,7 @@ Quick reference for PR review criteria, code smells, and consumer-gated rules.
 | Guard Side-Effect Skip | Early-return guard skips needed side effects | See [BAP-04](anti-patterns/control-flow.md#bap-04-guard-side-effect-skip) |
 | Guard State Reachability | Guard fires on a control that becomes visible | See [BAP-05](anti-patterns/control-flow.md#bap-05-guard-state-reachability) |
 | Default Parameter Widening | Default value changes restrictive → permissive | See [BAP-08](anti-patterns/semantic.md#bap-08-default-parameter-widening) |
+| Cross-Boundary Identifier Consistency | Two sites build or read the same identifier in different forms (sibling builder, encoded vs decoded lookup key) | See [BAP-13](anti-patterns/dataflow.md#bap-13-cross-boundary-identifier-consistency) |
 
 > **Behavioral anti-patterns**: Patterns marked "See BAP-xx" have full detection guides in [anti-patterns/](anti-patterns/index.md).
 
@@ -41,15 +42,15 @@ Quick reference for PR review criteria, code smells, and consumer-gated rules.
 | ----- | ----------- | --------- |
 | Long Function | Function > 50 lines | Line count check |
 | Deep Nesting | > 3 levels of nested if/for/while | Visual inspection |
-| Magic Numbers | Hardcoded values without constants | grep_search for numeric literals |
+| Magic Numbers | Hardcoded values without constants | Text search for numeric literals |
 | Props Drilling | Props passed through many levels | Check component hierarchy |
 
 ### Low Severity
 
 | Smell | Description | Detection |
 | ----- | ----------- | --------- |
-| Unused Imports | Dead imports not cleaned up | get_errors (ESLint) |
-| Unused Variables | Variables declared but not used | get_errors (ESLint) |
+| Unused Imports | Dead imports not cleaned up | Diagnostics or the linter (ESLint) |
+| Unused Variables | Variables declared but not used | Diagnostics or the linter (ESLint) |
 
 ---
 

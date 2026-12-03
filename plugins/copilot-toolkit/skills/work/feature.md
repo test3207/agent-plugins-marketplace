@@ -32,16 +32,16 @@ Record the classification before doing anything else. If unsure, escalate one le
 
 ### 2.2 MANDATORY exploration dispatch (Medium + Full)
 
-**Self-check**: if your next planned tool call is `edit_file`, `replace_string_in_file`,
-or any write op AND `[Review Confirm]` has not been given, **STOP**. Issue a `runSubagent`
-call to `work-architect-explorer` (and `work-impact-tracer` for Full) instead.
+**Self-check**: if your next planned tool call writes a file AND
+`[Review Confirm]` has not been given, **STOP**. Dispatch
+`work-architect-explorer` (and `work-impact-tracer` for Full) instead.
 
 Why this rule exists: jumping to "code the obvious surface" without first mapping the
 architecture is the #1 failure mode of the main agent. The subagents return DI seams,
 reuse candidates, and a minimal intervention point that the main agent will not find
 on its own under context pressure.
 
-Dispatch both subagents in a **single parallel** `runSubagent` block when Full depth.
+Dispatch both subagents **in parallel** (one batch of tool calls) when Full depth.
 Pass to each subagent:
 - Intent, repo path, tech stack
 - Initial touch-point guess (if any)
@@ -93,7 +93,7 @@ confirmation before proceeding.**
 
 - Identify impact scope (already in touch-point table)
 - Estimate effort
-- If large: split into sub tasks via provider `addChildren(parentId, [{ title, body }, ...])`. Provider handles native hierarchy (ADO `wit_add_child_work_items`) or substitute (GitHub task-list checkbox in parent body).
+- If large: split into sub tasks via provider `addChildren(parentId, [{ title, body }, ...])`. Provider handles native hierarchy (ADO parent links) or substitute (GitHub task-list checkbox in parent body).
 
 ### Safe Rollout for Large / Breaking Changes
 

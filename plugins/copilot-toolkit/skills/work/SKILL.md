@@ -31,8 +31,8 @@ When NOT to use it:
 
 | Item | Value |
 | ---- | ----- |
-| Skill version | `v1.2` (skill conversion of work tool v2.x; closure validators shipped in v1.1; own `/work` entry in v1.2) |
-| Working dir | `metrics/work/{itemId}/spec.md` — frozen implementation spec (main agent writes, `work-implementer` reads). Closure sections go to `tmp/work/{itemId}/50-direction.md` + `51-detail.md` (validators write, main agent reads). |
+| Skill version | `v1.4` (skill conversion of work tool v2.x; closure validators shipped in v1.1; own `/work` entry in v1.2; ADO over REST in v1.3; harness-neutral tool wording in v1.4) |
+| Working dir | `metrics/work/{itemId}/spec.md` — frozen implementation spec (main agent writes, `work-implementer` reads). Closure sections go to `tmp/work/{itemId}/50-direction.md` + `51-detail.md` (validators write, main agent reads), next to the working-tree snapshots and `diff.txt` that record what the implementer changed. |
 | Providers | [providers/ado.md](./providers/ado.md), [providers/github.md](./providers/github.md). Add a new file under `providers/` for new hosts; no workflow edits required. |
 | Subagents | `.github/agents/work-architect-explorer.agent.md` (Analyze · Medium/Full) · `.github/agents/work-impact-tracer.agent.md` (Analyze Full · RCA Deep) · `.github/agents/work-rca-tracer.agent.md` (RCA Standard/Deep) · `.github/agents/work-implementer.agent.md` (post-confirm Implement) · `.github/agents/work-closure-direction-validator.agent.md` + `.github/agents/work-closure-detail-validator.agent.md` (post-implement closure, parallel). When the toolkit runs as an installed plugin, agent names carry the plugin prefix, for example `copilot-toolkit:work-implementer`. |
 
@@ -56,12 +56,11 @@ This skill is its own entry point; run Step 0 before anything else.
 4. Read the matching workflow file + shared steps:
    - Feature: [feature.md](./feature.md) + [shared.md](./shared.md)
    - Bug: [bugfix.md](./bugfix.md) + [shared.md](./shared.md)
-5. **MUST: create todo list FIRST** via `manage_todo_list` — plan all phases before any work.
-6. Execute todos one at a time (in-progress → complete).
+5. Work through the phases below in order, one at a time.
 
-## Phase Todos (create at start, one in-progress at a time, never skip)
+## Phases (in order, never skip)
 
-Load the matching workflow file for the exact phase list; mirror it into the todo list.
+The work is finished when the PR phase is done (PR created and linked) and every gate below has passed. A todo list is optional: keep one when it helps or the user asks for it, but no step waits on it, and every gate applies whether or not you track it.
 
 | Workflow | Phases |
 | -------- | ------ |
@@ -70,7 +69,7 @@ Load the matching workflow file for the exact phase list; mirror it into the tod
 
 ## **MANDATORY**: Subagent dispatch before any write op
 
-**Self-check before EVERY file-write call** (any invocation of the `edit` tool group — `edit_file`, `replace_string_in_file`, `multi_replace_string_in_file`, `create_file`):
+**Self-check before EVERY file-write call** (any tool call that creates or edits a file):
 
 | Phase | Depth | Required action |
 | ----- | ----- | --------------- |
@@ -78,7 +77,7 @@ Load the matching workflow file for the exact phase list; mirror it into the tod
 | Pre-confirm | Medium / Standard | dispatch `work-architect-explorer` (feature) or `work-rca-tracer` (bug) |
 | Pre-confirm | Full / Deep | dispatch above **+** `work-impact-tracer` in parallel |
 | Post-confirm (Implement) | Light | inline OK (one-line typo / single-value config) |
-| Post-confirm | Medium / Full / Standard / Deep | write spec to `metrics/work/<item-id>/spec.md`, dispatch `work-implementer`. Main agent does NOT edit code. |
+| Post-confirm | Medium / Full / Standard / Deep | write spec to `metrics/work/<item-id>/spec.md`, take the working-tree snapshots ([shared.md](./shared.md) Implement step 2), dispatch `work-implementer`. Main agent does NOT edit code. |
 
 The pre-confirm explorers stop the main agent from patching the symptom layer. The post-confirm implementer stops the main agent's context from filling with file reads / multi-edit hunks / build output once design is frozen. PR creation, commit message, and tracked-item updates stay with the main agent.
 

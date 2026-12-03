@@ -10,13 +10,13 @@ Sourced from [workflow.md](../workflow.md). Step 6 is main-agent inline; Step 7 
 4. **Anti-pattern trigger scan + language detection** (lightweight, no source-file reads): from the file list + diff stats only, decide which group files each subagent should load.
    - Core groups (concern-based, language-agnostic):
      - `IF diff changes shared function behavior/signature/defaults OR adds field to a serialized resource model -> semantic.md`
-     - `IF diff changes how an identifier/name/key/path/scope is constructed AND that value crosses a boundary -> semantic.md`
+     - `IF diff changes anything other than docs and tests -> dataflow.md` -- BAP-13 covers both building an identifier (in code or in configuration, such as a resource name or an access scope) and newly reading one (a lookup, query or comparison keyed by an existing value), and the read side cannot be told from file names and stats; the pattern's own trigger decides whether it applies
      - `IF diff restructures control flow / adds guards / multiple params on shared component call -> control-flow.md`
      - `IF diff adds async ops / new enum values -> async-types.md`
    - Language packs (by changed-file extension; see `anti-patterns/index.md` -> Language Packs):
      - `IF diff has .ts/.tsx/.js/.jsx -> lang/typescript-react.md` (its KO patterns BAP-06/10/11 apply only if the diff touches `ko.computed`/`pureComputed`/`subscribe`)
      - `.cs -> lang/csharp.md`, `.py -> lang/python.md` once those packs exist (no-op until shipped)
-   - **Resolution precedence**: an explicit `anti-pattern-allowlist` from the registry entry / `.github/pr-review.json` wins (registry mode, unchanged); otherwise auto-detect from the diff (derive mode). A mixed-language diff loads every matching pack.
+   - **Resolution precedence**: an explicit `anti-pattern-allowlist` from the registry entry / `.github/pr-review.json` wins (registry mode, unchanged); otherwise auto-detect from the diff (derive mode). A mixed-language diff loads every matching pack. An allowlist that names `semantic.md` also loads `dataflow.md`: BAP-13 lived in `semantic.md` before it moved.
    - **Coding-standards list**: in registry mode pass the registry `coding-standards` list through unchanged. In derive mode (no list), auto-detect the same way: `common.md` always, plus the per-language file (`typescript.md` for `.ts/.tsx/.js/.jsx`, `csharp.md` for `.cs`). Subagents prepend `{toolkit-root}/skills/coding-standards/`.
 
 Write `pr-review/{repo}/{prId}/sections/10-intent.md`:
@@ -41,9 +41,9 @@ Write `pr-review/{repo}/{prId}/sections/10-intent.md`:
 
 _Pre-dispatch check_: confirm that (1) `worktreeInfo.worktree` is the absolute path from Step 3 (no `{` placeholder, is POSIX-rooted, drive-rooted (drive letter followed by a separator), or UNC-rooted, and exists on disk) and (2) `worktreeInfo.searchGlob` is present and is NOT absolute (must not start with `/`, a drive letter + `:`, or `\\`); if any condition fails, STOP and surface the failure instead of dispatching subagents.
 
-**MANDATORY**: Dispatch 7a/7b/7c via `runSubagent` in a single parallel tool-call block. Inline execution by the main agent is FORBIDDEN regardless of context pressure or PR size.
+**MANDATORY**: Dispatch 7a/7b/7c as subagents in a single parallel batch of tool calls. Inline execution by the main agent is FORBIDDEN regardless of context pressure or PR size.
 
-_Self-check before this step_: if your next planned tool call is `read_file` against a source file from the diff, STOP -- you are about to execute the analyses inline. Issue three `runSubagent` calls instead.
+_Self-check before this step_: if your next planned tool call reads a source file from the diff, STOP -- you are about to execute the analyses inline. Dispatch the three subagents instead.
 
 _Why unconditional_:
 - **Context isolation** -- each subagent gets a fresh window; the main agent stays small enough to assemble Step 8.
@@ -62,8 +62,8 @@ fileLinkTemplate: {fileLinkTemplate from Step 5}        # Template with {path}/{
 forbiddenAutoLinkPatterns: {forbiddenAutoLinkPatterns from Step 5}   # Regex list. Never emit text that matches these; use the safe replacements shown in the table.
 Intent: {one-line from Step 6}
 Change Type: {Step 6}
-Repo path: {worktreeInfo.worktree}    # absolute path returned by Step 3 setup -- forward verbatim, do NOT reconstruct from {repo}/{prId} (a -N suffix may be present). Use with `read_file` and any absolute-path tool call. Do NOT read source from the host repo root.
-Search glob: {worktreeInfo.searchGlob}    # workspace-relative POSIX glob returned by Step 3 setup -- forward verbatim, do NOT reconstruct. Use as `includePattern` for `grep_search`, `file_search`, and `semantic_search` (no `includeIgnoredFiles`). These two values must not be swapped: `includePattern` requires a workspace-relative glob, not an absolute path. This tree is NOT ignored, so searches reach it directly. Search division: grep/file/semantic search with this glob for discovery + cross-references; `read_file` with repo path for a changed file's full content; the exact change set is pr-review/{repo}/{prId}/diff.txt (do NOT re-run `git diff`).
+Repo path: {worktreeInfo.worktree}    # absolute path returned by Step 3 setup -- forward verbatim, do NOT reconstruct from {repo}/{prId} (a -N suffix may be present). Read files under it by absolute path. Do NOT read source from the host repo root.
+Search glob: {worktreeInfo.searchGlob}    # workspace-relative POSIX glob returned by Step 3 setup -- forward verbatim, do NOT reconstruct. Scope searches to the worktree: this glob for a search tool that takes only a workspace-relative glob, the repo path (alone) for one that takes a path; never an absolute path where a glob is expected; drop hits outside the worktree from a search that cannot be scoped. This tree is NOT ignored, so searches reach it directly. Search division: search the worktree for discovery + cross-references; read a changed file's full content at the repo path; the exact change set is pr-review/{repo}/{prId}/diff.txt (do NOT re-run `git diff`).
 Target branch: {targetBranch}
 Changed files: see pr-review/{repo}/{prId}/diff.txt
 Anti-pattern groups to load: {list of file paths from Step 6 scan}

@@ -3,25 +3,37 @@
 //
 // Probes the real dependencies (node, git, and the platform's auth CLI) and prints a JSON
 // capability report + actionable remediation. Workflow Step 0 consumes this to pick an access
-// method (mcp | rest | cli) and to tell the user exactly what to install / sign into when
+// method (rest | cli) and to tell the user exactly what to install / sign into when
 // something is missing. There is no offline mode -- a missing platform credential is blocking.
 //
 // Usage:
-//   node preflight.mjs --platform ado|github [--mcp-configured true|false]
+//   node preflight.mjs --platform ado|github
 //
 // stdout = one JSON object. Exit code: 0 = all required deps present,
 // 2 = a required dependency (node / git / the platform credential az or gh) is missing
 //     -> the caller must STOP and show remediation.
+// 1 = bad usage (unknown option, missing value, a platform other than ado or github).
 
 import { execSync } from 'node:child_process';
 
-function arg(flag, def) {
-  const i = process.argv.indexOf(flag);
-  return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : def;
+// preflight exists to tell a user that Node is too old, so it must still start on a Node whose
+// util.parseArgs is missing or lacks tokens. Then it skips argument checks and reports anyway.
+let platform = 'ado';
+let cli = null;
+try {
+  cli = await import('./cli-args.mjs');
+  platform = cli.parseCli(process.argv.slice(2), { options: { platform: { type: 'string', default: 'ado' } } }).values.platform.toLowerCase();
+  if (!['ado', 'github'].includes(platform)) throw new cli.UsageError(`--platform must be ado or github, got "${platform}"`);
+} catch (error) {
+  if (cli && error instanceof cli.UsageError) {
+    console.error(`preflight: ${error.message}`);
+    process.exit(1);
+  }
+  const args = process.argv.slice(2);
+  const i = args.findIndex(arg => arg === '--platform' || arg.startsWith('--platform='));
+  const value = i < 0 ? '' : args[i].includes('=') ? args[i].slice(args[i].indexOf('=') + 1) : args[i + 1] ?? '';
+  if (value) platform = value.toLowerCase();
 }
-
-const platform = (arg('--platform', 'ado') || 'ado').toLowerCase();
-const mcpConfigured = arg('--mcp-configured', 'false') === 'true';
 
 // Run a FIXED command (constant -- no user input, so shell use is safe). Returns
 // { ok, out } where ok=false means the binary is missing or the command failed.
@@ -78,7 +90,7 @@ if (platform === 'ado') {
     blocking.push('az');
     remediation.push({
       dep: 'az',
-      why: 'Azure CLI not found -- ADO review REQUIRES an authenticated `az` (the REST token, and the MCP azure-identity path also relies on it).',
+      why: 'Azure CLI not found -- ADO review REQUIRES an authenticated `az` (its token authenticates every ADO REST call).',
       fix: `${HINTS.az.install}\nThen: ${HINTS.az.auth}`,
     });
   } else {
@@ -123,8 +135,8 @@ if (platform === 'ado') {
 let recommended = null; const reasons = [];
 if (platform === 'ado') {
   if (deps.az && deps.az.signedIn) {
-    recommended = mcpConfigured ? 'mcp' : 'rest';
-    reasons.push(mcpConfigured ? 'ado-repo-server configured + az signed in' : 'az signed in, no MCP configured');
+    recommended = 'rest';
+    reasons.push('az signed in');
   }
 } else if (platform === 'github') {
   if (deps.gh && deps.gh.authed) { recommended = 'cli'; reasons.push('gh authenticated'); }
