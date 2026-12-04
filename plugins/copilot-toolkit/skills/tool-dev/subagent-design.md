@@ -24,7 +24,6 @@ description: What this agent does (shown in picker)
 tools: ['read', 'search']           # Only the tools this agent needs
 user-invokable: false                # true = appears in dropdown, false = subagent only
 # disable-model-invocation: false    # true = cannot be called as subagent
-# model: ['Claude Haiku 4.5 (copilot)']  # Optional: use cheaper model for focused tasks
 # agents: ['other-agent']            # Optional: restrict which subagents this agent can use
 ---
 
@@ -39,7 +38,7 @@ Instructions for the agent.
 | `user-invokable` | `true` | `false` = hidden from dropdown, subagent-only |
 | `disable-model-invocation` | `false` | `true` = cannot be invoked as subagent |
 | `agents` | `*` (all) | Restrict which subagents this agent can call |
-| `model` | inherits | Use cheaper/faster model for narrow tasks |
+| `model` | inherits | Leave unset in toolkit agents. A named model is not available to every consumer and is withdrawn over time; the agent then fails or silently runs on a model its prompt was not written for |
 
 ## Design Principles
 
@@ -47,7 +46,8 @@ Instructions for the agent.
 2. **Clear task boundary** — agent instructions should define a focused scope
 3. **Structured output** — tell the agent what format to return (e.g., "return a markdown table of findings")
 4. **No context inheritance** — subagents don't see the main conversation; pass all needed info in the prompt
-5. **No circular delegation** — if agent A can invoke agent B, then B must NOT invoke A (directly or transitively). Use `agents: [...]` to enforce this explicitly; avoid `agents: ['*']` in production agents.
+5. **Terminal rules travel with `execute`** — a toolkit agent does not receive the consumer's `copilot-instructions.md` (verified in the Copilot harness, toolkit #48), so its Terminal Safety section never reaches the agent. An agent whose `tools` include `execute` must read `{toolkit-root}/skills/work/rules/terminal-safety.md` before its first command, and say so in its input section.
+6. **No circular delegation** — if agent A can invoke agent B, then B must NOT invoke A (directly or transitively). Use `agents: [...]` to enforce this explicitly; avoid `agents: ['*']` in production agents.
 
 ## Context Budgets
 

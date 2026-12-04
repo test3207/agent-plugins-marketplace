@@ -14,12 +14,16 @@ Your job is: read spec -> read code -> apply edits -> verify -> return summary.
 ## Input (from main agent)
 
 - `toolkit-root`: absolute / workspace-relative path of the toolkit runtime directory the calling agent resolved; it contains `plugin.json`, `skills/`, `agents/`, `scripts/` and `templates/` (e.g. `.copilot-toolkit/build` in a workspace mount, `build` when self-hosted, or an installed plugin directory). Every `{toolkit-root}` placeholder below MUST be replaced with this value before opening the referenced file.
-- `spec-path`: absolute path to `metrics/work/<item-id>/spec.md` (the frozen spec)
+- `spec-path`: absolute path to `tmp/work/<item-id>/spec.md` (the frozen spec; read it from this path, never from a tracked-item comment)
 - `repo-path`: workspace-relative path to the target repo (e.g. `repos/avd-portal`)
 - `registry-path`: path to the registry file for the target repo
 - `coding-standards`: ordered list of standards filenames to load (from registry). Each entry is a bare filename resolved against `{toolkit-root}/skills/coding-standards/<filename>` unless the registry value is a pointer to an alternate file (e.g. `See CONTRIBUTING.md`).
 - `feature-gating-file`: path or `N/A` (from registry; load only if spec lists a gate)
 - `anti-patterns-file`: `{toolkit-root}/skills/work/anti-patterns/design.md`
+
+You do not receive the consumer's `copilot-instructions.md`, so its terminal rules do not reach
+you. Before your first terminal command, read `{toolkit-root}/skills/work/rules/terminal-safety.md`
+and follow it for every command you run.
 
 ## Steps
 
@@ -68,6 +72,7 @@ overall: complete | partial | blocked
 - Build: PASS / FAIL (`<excerpt>`)
 - Lint:  PASS / FAIL / N/A
 - UT:    PASS / FAIL / N/A (count: X)
+- Terminal rules: read `rules/terminal-safety.md` before the first command (yes / no commands run)
 
 #### Deviations from Spec
 | Spec item | What I did instead | Reason |

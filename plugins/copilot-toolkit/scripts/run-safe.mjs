@@ -23,7 +23,10 @@
 //
 // Exit codes:
 //   0     success
-//   1+    child process exit code
+//   1+    child process exit code. On Windows a failing last command exits with $LASTEXITCODE, the code
+//         of the most recent native command, when that is non-zero, else with 1. So a failing
+//         native command reports its own code and a failing cmdlet reports 1, except that a cmdlet
+//         failing after an earlier failed native command reports that command's code.
 //   2     wrapper error (bad usage, or no PowerShell 7 on Windows). Ambiguous with a child that
 //         itself exits 2; wrapper errors always print a line prefixed "run-safe:" to stderr.
 //   124   timeout (Linux convention)
@@ -32,6 +35,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { parseCli, UsageError } from './cli-args.mjs';
 
 function usage(message) {
@@ -103,7 +107,10 @@ function resolveShell() {
     );
     process.exit(2);
   }
-  return { exe, args: ['-NonInteractive', '-NoProfile', '-NoLogo', '-Command', command] };
+  // pwsh -Command reduces a failing native command's exit code to 1; the trailer passes it through.
+  // It sits on its own line so a trailing comment in the command cannot swallow it.
+  const trailer = 'if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }';
+  return { exe, args: ['-NonInteractive', '-NoProfile', '-NoLogo', '-Command', `${command}\n${trailer}`] };
 }
 
 // Resolve before creating anything: the exit-2 path above must not have truncated the caller's
@@ -214,7 +221,43 @@ child.on('error', (err) => {
   process.exitCode = 2;
 });
 
-child.on('close', (code, signal) => {
+function lastByte(file, size) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const buf = Buffer.alloc(1);
+    fs.readSync(fd, buf, 0, 1, size - 1);
+    return buf[0];
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+// Relays the first `size` bytes. A background grandchild may still append after the child exits;
+// bounding the read keeps what is relayed equal to what the separator check below looked at.
+async function relay(file, size) {
+  if (size === 0) return;
+  await pipeline(fs.createReadStream(file, { start: 0, end: size - 1 }), process.stdout, { end: false });
+}
+
+// Stream the captured files rather than loading them: this wraps arbitrary commands, and a large
+// `git show` must not exhaust the heap. Bytes pass through unchanged.
+async function relayCaptured() {
+  // A reader that closes early (EPIPE) also fails the plain heading write, which has no pipeline
+  // around it; without a listener that error would end the wrapper with 1 instead of the child's code.
+  process.stdout.on('error', () => {});
+  const outSize = fs.statSync(outputFile).size;
+  const errSize = fs.statSync(errFile).size;
+  await relay(outputFile, outSize);
+  if (errSize === 0) return;
+  // The PowerShell version wrote this block with Write-Host, i.e. to stdout and always on a fresh
+  // line. Keep both, so a caller redirecting stdout to a file still captures stderr and the heading
+  // never runs into the last line of stdout.
+  const sep = outSize > 0 && lastByte(outputFile, outSize) !== 0x0a ? '\n' : '';
+  process.stdout.write(`${sep}--- stderr ---\n`);
+  await relay(errFile, errSize);
+}
+
+child.on('close', async (code, signal) => {
   if (errored) return;
   clearTimeout(timer);
 
@@ -236,16 +279,7 @@ child.on('close', (code, signal) => {
     if (captured) {
       try { fs.closeSync(outFd); } catch { /* already closed */ }
       try { fs.closeSync(errFd); } catch { /* already closed */ }
-      const outText = fs.readFileSync(outputFile, 'utf8');
-      process.stdout.write(outText);
-      const errText = fs.readFileSync(errFile, 'utf8');
-      if (errText.length > 0) {
-        // The PowerShell version wrote this block with Write-Host, i.e. to stdout and always on a
-        // fresh line. Keep both, so a caller redirecting stdout to a file still captures stderr and
-        // the heading never runs into the last line of stdout.
-        const sep = outText.length > 0 && !outText.endsWith('\n') ? '\n' : '';
-        process.stdout.write(`${sep}--- stderr ---\n${errText}`);
-      }
+      await relayCaptured();
     }
   } catch (e) {
     // Losing the output must not also lose the child's status or leak the temp directory.

@@ -62,7 +62,7 @@ fileLinkTemplate: {fileLinkTemplate from Step 5}        # Template with {path}/{
 forbiddenAutoLinkPatterns: {forbiddenAutoLinkPatterns from Step 5}   # Regex list. Never emit text that matches these; use the safe replacements shown in the table.
 Intent: {one-line from Step 6}
 Change Type: {Step 6}
-Repo path: {worktreeInfo.worktree}    # absolute path returned by Step 3 setup -- forward verbatim, do NOT reconstruct from {repo}/{prId} (a -N suffix may be present). Read files under it by absolute path. Do NOT read source from the host repo root.
+Repo path: {worktreeInfo.worktree}    # absolute path returned by Step 3 setup -- forward verbatim, do NOT reconstruct from {repo}/{prId} (the leaf name is unique per run). Read files under it by absolute path. Do NOT read source from the host repo root.
 Search glob: {worktreeInfo.searchGlob}    # workspace-relative POSIX glob returned by Step 3 setup -- forward verbatim, do NOT reconstruct. Scope searches to the worktree: this glob for a search tool that takes only a workspace-relative glob, the repo path (alone) for one that takes a path; never an absolute path where a glob is expected; drop hits outside the worktree from a search that cannot be scoped. This tree is NOT ignored, so searches reach it directly. Search division: search the worktree for discovery + cross-references; read a changed file's full content at the repo path; the exact change set is pr-review/{repo}/{prId}/diff.txt (do NOT re-run `git diff`).
 Target branch: {targetBranch}
 Changed files: see pr-review/{repo}/{prId}/diff.txt
@@ -76,7 +76,7 @@ Output contract: WRITE full analysis to pr-review/{repo}/{prId}/sections/{file};
 | -------- | ---- | -------------------- |
 | **7a: pr-logic-reviewer** | code correctness (logic, why, corners, tests) | `20-logic.md` |
 | **7b: pr-impact-analyzer** | call chain + regression risk | `30-impact.md` |
-| **7c: pr-quality-checker** (Haiku 4.5) | similar code + smells | `40-quality.md` |
+| **7c: pr-quality-checker** | similar code + smells | `40-quality.md` |
 
 Each subagent returns a compact summary message. Main agent collects the 3 summaries -- nothing else. No re-reading of `content.json` blobs.
 
