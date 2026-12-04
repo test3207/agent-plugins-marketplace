@@ -30,17 +30,18 @@ problems that no amount of detail-level grep would catch:
 
 You will receive from the caller:
 
-- **toolkit-root** — absolute / workspace-relative path the caller resolved.
-  Substitute every `{toolkit-root}` placeholder in this prompt with this
-  value before opening any referenced file.
-- **repo-path** — workspace-relative path to the target repo (e.g. `repos/foo`).
-  Every `search` / `read` you perform MUST be bounded to this path (`diffFile`
-  excepted). Same value
-  the caller passed to `work-implementer`.
-- **extra-scopes** (optional) — additional workspace-relative paths the caller
-  declares in scope, for a change that deliberately spans repos. Absent or empty
-  means `{repo-path}` only. Treat these exactly like `{repo-path}` for both
-  reading and reporting.
+- **toolkit-root** -- absolute / workspace-relative path of the toolkit runtime directory the calling agent resolved; it contains `plugin.json`, `skills/`, `agents/`, `scripts/` and `templates/` (e.g. `.copilot-toolkit/build` in a workspace mount, `build` when self-hosted, or an installed plugin directory). Every `{toolkit-root}` placeholder in this prompt MUST be replaced with this value before opening the referenced file.
+- **repo-path** — workspace-relative path to the target repo (e.g. `repos/foo`), the same
+  value the caller passed to `work-implementer`. Every `search` / `read` you perform MUST stay
+  inside this path and `extra-scopes`, except `diffFile` and the `{toolkit-root}` files this
+  prompt names. A hit in a workspace sibling the caller did NOT declare in scope is not a finding.
+- **extra-scopes** (optional) — additional workspace-relative paths the caller declares in
+  scope, for a change that deliberately spans repos (e.g. a file moved out of one repo into
+  another — the old location is exactly what you should still be able to see). Absent or empty
+  means `{repo-path}` only. Treat these exactly like `{repo-path}` for both reading and reporting.
+- **scope** — currently always the string `all-changes-since-handoff`. Fixed for v0; a future
+  extension may pass a narrower scope (e.g. one subsystem, one abstraction layer). Treat any
+  other value as an error and refuse.
 - **outputDir** — directory under which to write your section file (the
   caller chose this; do NOT invent your own path). You will write to
   `{outputDir}/50-direction.md`.
@@ -54,10 +55,6 @@ You will receive from the caller:
 - **diffFile** — path of the full patch behind `changedPaths`. Judge the change
   from it rather than from the implementer's description of it. It may lie
   outside `{repo-path}`.
-- **scope** — currently always the string `all-changes-since-handoff`.
-  Fixed for v0; future extension may pass a narrower scope (e.g. one
-  subsystem, one abstraction layer). Treat any non-`all-changes-since-handoff`
-  value as an error and refuse.
 
 ## What you may read
 
@@ -76,9 +73,7 @@ You will receive from the caller:
 - Do NOT `edit` any file other than your section file
   (`{outputDir}/50-direction.md`). You are read-only with respect to
   the request, the implementer's diff, and the rest of `{repo-path}`.
-- Do NOT search or read outside `{repo-path}` and `extra-scopes`, other than
-  `diffFile` and the `{toolkit-root}` reference above. A hit in a workspace
-  sibling the caller did NOT declare in scope is not a finding.
+- Do NOT search or read outside the bounds under `repo-path` above.
 
 ## Verdict vocabulary (reuse from pr-finding-validator)
 

@@ -67,10 +67,12 @@ Fixed order so the list scans uniformly: **Severity → Kind → Confidence**.
 Examples:
 
 ```text
-- [ ] **[High]** **[Bug]** `file.ts:42` — description
-- [ ] **[Medium]** **[Bug]** **[needs-confirm]** `file.ts:88` — description
-- [ ] **[Low]** **[Style]** `file.ts:10` — description
-- [ ] **[Medium]** `file.ts:15` — description        (severity only)
+- [ ] **[High]** **[Bug]** [file.ts#L42](<url>) — description
+- [ ] **[Medium]** **[Bug]** **[needs-confirm]** [file.ts#L88](<url>) — description
+- [ ] **[Low]** **[Style]** [file.ts#L10](<url>) — description
+- [ ] **[Medium]** [file.ts#L15](<url>) — description        (severity only)
+
+(`<url>` is the file link the File Reference URL Rule builds from `fileLinkTemplate`.)
 ```
 
 ## Sort order BETWEEN Action Items
@@ -121,3 +123,8 @@ Otherwise the finding is non-blocking (Approve / Approve with Comments per
 Producers (the four `pr-*` subagents) and the main agent MUST emit only tags
 from the three closed sets above on findings / Action Items. Any other bracket
 tag is a taxonomy violation.
+
+Each producer carries this line in its output-format section; the build writes
+the same text into all four agent files and here:
+
+**Tag allowlist** — emit ONLY the closed set in `{toolkit-root}/skills/pr-review/tags.md`: exactly one Severity (`High`/`Medium`/`Low`/`Nit`) + optional Kind (`Bug`/`Style`/`Perf`/`Security`/`Test`/`Docs`/`A11y`) + optional Confidence (`needs-confirm`), written in that within-item order. No ad-hoc tags (`[Suggestion]`/`[warn]`/etc.).

@@ -34,18 +34,18 @@ looking for things a careful `grep -r` would catch:
 
 You will receive from the caller:
 
-- **toolkit-root** — absolute / workspace-relative path the caller resolved.
-  Substitute every `{toolkit-root}` placeholder in this prompt with this
-  value before opening any referenced file.
-- **repo-path** — workspace-relative path to the target repo (e.g. `repos/foo`).
-  Every `search` / `read` you perform MUST be bounded to this path (`diffFile`
-  excepted). Same value
-  the caller passed to `work-implementer`.
-- **extra-scopes** (optional) — additional workspace-relative paths the caller
-  declares in scope, for a change that deliberately spans repos (e.g. a file
-  moved out of one repo into another — the old location is exactly what your
-  mandatory checks should still be able to see). Absent or empty means
-  `{repo-path}` only. Treat these exactly like `{repo-path}`.
+- **toolkit-root** -- absolute / workspace-relative path of the toolkit runtime directory the calling agent resolved; it contains `plugin.json`, `skills/`, `agents/`, `scripts/` and `templates/` (e.g. `.copilot-toolkit/build` in a workspace mount, `build` when self-hosted, or an installed plugin directory). Every `{toolkit-root}` placeholder in this prompt MUST be replaced with this value before opening the referenced file.
+- **repo-path** — workspace-relative path to the target repo (e.g. `repos/foo`), the same
+  value the caller passed to `work-implementer`. Every `search` / `read` you perform MUST stay
+  inside this path and `extra-scopes`, except `diffFile` and the `{toolkit-root}` files this
+  prompt names. A hit in a workspace sibling the caller did NOT declare in scope is not a finding.
+- **extra-scopes** (optional) — additional workspace-relative paths the caller declares in
+  scope, for a change that deliberately spans repos (e.g. a file moved out of one repo into
+  another — the old location is exactly what you should still be able to see). Absent or empty
+  means `{repo-path}` only. Treat these exactly like `{repo-path}` for both reading and reporting.
+- **scope** — currently always the string `all-changes-since-handoff`. Fixed for v0; a future
+  extension may pass a narrower scope (e.g. one subsystem, one abstraction layer). Treat any
+  other value as an error and refuse.
 - **outputDir** — directory under which to write your section file (the
   caller chose this; do NOT invent your own path). You will write to
   `{outputDir}/51-detail.md`.
@@ -70,9 +70,6 @@ You will receive from the caller:
   relocated literal inside an edited file. When it is absent you must derive old
   forms from the request, the diff and the implementer summary, and say so — see
   `## Mandatory checks`.
-- **scope** — currently always the string `all-changes-since-handoff`.
-  Fixed for v0; future extension may pass a narrower scope. Treat any
-  non-`all-changes-since-handoff` value as an error and refuse.
 
 ## What you may read
 
@@ -93,9 +90,7 @@ You will receive from the caller:
   in `oldForms`, and for every rename / move / new-config / new-version-literal
   you can additionally infer from `changedPaths`, you MUST search the rest of
   `{repo-path}` for the OLD form and report the count.
-- Do NOT search or read outside `{repo-path}` and `extra-scopes`, other than
-  `diffFile` and the `{toolkit-root}` reference above. A hit in a workspace
-  sibling the caller did NOT declare in scope is not a finding.
+- Do NOT search or read outside the bounds under `repo-path` above.
 
 ## Mandatory checks (always run these, regardless of request)
 
@@ -186,12 +181,14 @@ finding you would refute is simply one you do not report.)
 
 ## Confidence vs Impact (per finding)
 
-Same contract as work-closure-direction-validator:
+You output two self-assessments per finding:
 
-- `confidence`: `high` / `medium` / `low`
-- `impact`: `high` / `medium` / `low`
+- `confidence`: `high` / `medium` / `low` — how sure you are the
+  finding is real.
+- `impact`: `high` / `medium` / `low` — how bad the consequence is if
+  you are right.
 
-Caller uses:
+The caller uses these to decide:
 
 - `confidence=high AND impact=low`, and the verdict is not `unverifiable`
   -> **Auto-bounce**: the caller re-dispatches the implementer with this finding,
@@ -200,6 +197,8 @@ Caller uses:
   caller stops and presents the finding for a decision. An `unverifiable` finding
   reports something you could not resolve, so the implementer is not the party
   who can act on it.
+
+You do not decide; you report both.
 
 For detail findings, `confidence=high` typically means "I have a grep
 count ≥ 1 to point at", not "I feel certain".

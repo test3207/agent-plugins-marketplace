@@ -1,6 +1,6 @@
 # Step 6–7: Intent Analysis + Subagent Dispatch
 
-Sourced from [workflow.md](../workflow.md). Step 6 is main-agent inline; Step 7 is MANDATORY parallel subagent dispatch.
+Sourced from [workflow.md](../workflow.md). Step 6 is main-agent inline; Step 7 is parallel subagent dispatch.
 
 ## Step 6: Intent Analysis
 
@@ -14,10 +14,10 @@ Sourced from [workflow.md](../workflow.md). Step 6 is main-agent inline; Step 7 
      - `IF diff restructures control flow / adds guards / multiple params on shared component call -> control-flow.md`
      - `IF diff adds async ops / new enum values -> async-types.md`
    - Language packs (by changed-file extension; see `anti-patterns/index.md` -> Language Packs):
-     - `IF diff has .ts/.tsx/.js/.jsx -> lang/typescript-react.md` (its KO patterns BAP-06/10/11 apply only if the diff touches `ko.computed`/`pureComputed`/`subscribe`)
+     - `IF diff has .ts/.tsx/.js/.jsx/.mjs/.cjs -> lang/typescript-react.md` (its KO patterns BAP-06/10/11 apply only if the diff touches `ko.computed`/`pureComputed`/`subscribe`)
      - `.cs -> lang/csharp.md`, `.py -> lang/python.md` once those packs exist (no-op until shipped)
    - **Resolution precedence**: an explicit `anti-pattern-allowlist` from the registry entry / `.github/pr-review.json` wins (registry mode, unchanged); otherwise auto-detect from the diff (derive mode). A mixed-language diff loads every matching pack. An allowlist that names `semantic.md` also loads `dataflow.md`: BAP-13 lived in `semantic.md` before it moved.
-   - **Coding-standards list**: in registry mode pass the registry `coding-standards` list through unchanged. In derive mode (no list), auto-detect the same way: `common.md` always, plus the per-language file (`typescript.md` for `.ts/.tsx/.js/.jsx`, `csharp.md` for `.cs`). Subagents prepend `{toolkit-root}/skills/coding-standards/`.
+   - **Coding-standards list**: in registry mode pass the registry `coding-standards` list through unchanged. In derive mode (no list), auto-detect the same way: `common.md` always, plus the per-language file (`typescript.md` for `.ts/.tsx/.js/.jsx/.mjs/.cjs`, `csharp.md` for `.cs`). Subagents prepend `{toolkit-root}/skills/coding-standards/`.
 
 Write `pr-review/{repo}/{prId}/sections/10-intent.md`:
 
@@ -33,13 +33,15 @@ Write `pr-review/{repo}/{prId}/sections/10-intent.md`:
 **Anti-pattern groups dispatched to subagents**: {list}
 ```
 
-**Do NOT** read source files in Step 6 to build per-caller / branch-equivalence tables. That work has moved into the subagents (they have their own context to spend on it).
+Step 6 builds no per-caller or branch-equivalence tables: the subagents build them in Step 7, in their own context.
 
 ---
 
 ## Step 7: Deep Analysis (Subagent Dispatch)
 
 _Pre-dispatch check_: confirm that (1) `worktreeInfo.worktree` is the absolute path from Step 3 (no `{` placeholder, is POSIX-rooted, drive-rooted (drive letter followed by a separator), or UNC-rooted, and exists on disk) and (2) `worktreeInfo.searchGlob` is present and is NOT absolute (must not start with `/`, a drive letter + `:`, or `\\`); if any condition fails, STOP and surface the failure instead of dispatching subagents.
+
+<!-- layer 4 (toolkit #24): the main agent does not run the review analyses itself. This step owns the rule; other files point here. -->
 
 **MANDATORY**: Dispatch 7a/7b/7c as subagents in a single parallel batch of tool calls. Inline execution by the main agent is FORBIDDEN regardless of context pressure or PR size.
 
@@ -50,20 +52,20 @@ _Why unconditional_:
 - **Independent perspectives** -- 7a/7b/7c each load a different prompt + analysis bias; running inline collapses them into one perspective.
 - **No small-PR exception** -- the cost is 3 dispatches; the benefit applies equally to small PRs.
 
-**Shared subagent prompt template** (fill placeholders per subagent):
+**Shared subagent prompt template** (fill placeholders per subagent). It carries values only: each agent file says how to use them (link rules, search scope, output paths).
 
 ```text
 You are {agentName}. Analyze PR !{prId} for {role}.
 
-toolkit-root: {toolkit-root from main agent}                # toolkit runtime directory the skill's Step 0 resolved; it contains `plugin.json`, `skills/`, `agents/`, `scripts/` and `templates/` (e.g. `.copilot-toolkit/build` in a workspace mount, `build` when self-hosted, or an installed plugin directory). Substitute {toolkit-root} placeholders in your agent prompt with this value.
+toolkit-root: {toolkit-root from Step 0}
 prId: {prId}
-repo: {repo}                                            # repo name/key (registry match, or derived repoName in derive mode). Output dir = pr-review/{repo}/{prId}/ so same-number PRs in different repos don't collide.
-fileLinkTemplate: {fileLinkTemplate from Step 5}        # Template with {path}/{startLine}/{endLine} placeholders. Substitute these per finding. Do NOT construct URLs yourself.
-forbiddenAutoLinkPatterns: {forbiddenAutoLinkPatterns from Step 5}   # Regex list. Never emit text that matches these; use the safe replacements shown in the table.
+repo: {repo}
+fileLinkTemplate: {fileLinkTemplate from Step 5}
+forbiddenAutoLinkPatterns: {forbiddenAutoLinkPatterns from Step 5}
 Intent: {one-line from Step 6}
 Change Type: {Step 6}
-Repo path: {worktreeInfo.worktree}    # absolute path returned by Step 3 setup -- forward verbatim, do NOT reconstruct from {repo}/{prId} (the leaf name is unique per run). Read files under it by absolute path. Do NOT read source from the host repo root.
-Search glob: {worktreeInfo.searchGlob}    # workspace-relative POSIX glob returned by Step 3 setup -- forward verbatim, do NOT reconstruct. Scope searches to the worktree: this glob for a search tool that takes only a workspace-relative glob, the repo path (alone) for one that takes a path; never an absolute path where a glob is expected; drop hits outside the worktree from a search that cannot be scoped. This tree is NOT ignored, so searches reach it directly. Search division: search the worktree for discovery + cross-references; read a changed file's full content at the repo path; the exact change set is pr-review/{repo}/{prId}/diff.txt (do NOT re-run `git diff`).
+Repo path: {worktreeInfo.worktree}    # forward verbatim from Step 3; never rebuild it from {repo}/{prId} (the leaf name is unique per run)
+Search glob: {worktreeInfo.searchGlob}    # forward verbatim from Step 3
 Target branch: {targetBranch}
 Changed files: see pr-review/{repo}/{prId}/diff.txt
 Anti-pattern groups to load: {list of file paths from Step 6 scan}
@@ -78,12 +80,12 @@ Output contract: WRITE full analysis to pr-review/{repo}/{prId}/sections/{file};
 | **7b: pr-impact-analyzer** | call chain + regression risk | `30-impact.md` |
 | **7c: pr-quality-checker** | similar code + smells | `40-quality.md` |
 
-Each subagent returns a compact summary message. Main agent collects the 3 summaries -- nothing else. No re-reading of `content.json` blobs.
+Each subagent returns a compact summary message; collect the three. A spilled response blob is covered by [workflow.md](../workflow.md) Rule 4.
 
 ### 7d: pr-finding-validator (conditional)
 
 1. From the 3 summaries, extract Medium+ findings (severity tag >= Medium) (Severity dimension only — High/Medium in, Low/Nit out; Kind such as Bug does not change this threshold. See [tags.md](../tags.md).)
 2. IF none: skip to Step 8
-3. Dispatch **pr-finding-validator** with: `toolkit-root` + `repo` + `prId` from main agent (so it can locate `pr-review/{repo}/{prId}/sections/`), the Medium+ findings list (with the original URL links preserved), intent summary, `fileLinkTemplate + forbiddenAutoLinkPatterns` from Step 5, paths to `20-logic.md` / `30-impact.md` / `40-quality.md`, the absolute worktree path from Step 3 (forward `worktreeInfo.worktree` verbatim, do NOT reconstruct from `{repo}/{prId}`, a `-N` suffix may be present), the search glob from Step 3 (forward `worktreeInfo.searchGlob` verbatim, do NOT reconstruct), and the diff-file path (`worktreeInfo.diffFile`)
+3. Dispatch **pr-finding-validator** with: `toolkit-root` + `repo` + `prId` from main agent (so it can locate `pr-review/{repo}/{prId}/sections/`), the Medium+ findings list (with the original URL links preserved), intent summary, `fileLinkTemplate + forbiddenAutoLinkPatterns` from Step 5, paths to `20-logic.md` / `30-impact.md` / `40-quality.md`, the absolute worktree path from Step 3 (forward `worktreeInfo.worktree` verbatim, do NOT reconstruct from `{repo}/{prId}`: the leaf name is unique per run), the search glob from Step 3 (forward `worktreeInfo.searchGlob` verbatim, do NOT reconstruct), and the diff-file path (`worktreeInfo.diffFile`)
 4. Validator writes `50-validation.md`; returns per-finding verdicts
-5. Apply verdicts to the in-context summaries per the validator's output -- `pr-finding-validator.md` §3 (Verdict) owns the semantics: upgrade where it upgraded; apply **refuted** downgrades where it resolved a determinable precondition (class i); keep genuinely-uncertain findings (class ii) elevated. Do NOT redefine verdict semantics in this dispatch.
+5. Apply verdicts to the in-context summaries per the validator's output -- the `pr-finding-validator` agent's Task 3 (Verdict) owns the semantics: upgrade where it upgraded; apply **refuted** downgrades where it resolved a determinable precondition (class i); keep genuinely-uncertain findings (class ii) elevated. Do NOT redefine verdict semantics in this dispatch.

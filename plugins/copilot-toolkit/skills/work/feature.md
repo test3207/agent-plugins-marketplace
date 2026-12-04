@@ -32,9 +32,9 @@ Record the classification before doing anything else. If unsure, escalate one le
 
 ### 2.2 MANDATORY exploration dispatch (Medium + Full)
 
-**Self-check**: if your next planned tool call writes a file AND
-`[Review Confirm]` has not been given, **STOP**. Dispatch
-`work-architect-explorer` (and `work-impact-tracer` for Full) instead.
+Before `[Review Confirm]`, dispatch `work-architect-explorer` (and
+`work-impact-tracer` for Full) rather than writing anything; the SKILL.md MANDATORY
+table owns this rule.
 
 Why this rule exists: jumping to "code the obvious surface" without first mapping the
 architecture is the #1 failure mode of the main agent. The subagents return DI seams,
@@ -76,18 +76,11 @@ When the registry entry has `publish-design: true`, a tracked item exists and th
 change will go through a spec (any depth but Light), the confirm request also says
 that the implementation spec will be posted to the item (give its URL) and that the
 user can decline for this item. Everyone who can see the item can read the comment.
-A Light change writes no spec, so nothing is posted. See [shared.md](./shared.md)
-Implement step 1.
+A Light change writes no spec, so nothing is posted. The posting itself is
+`shared.md` Implement step 1.
 
-**Subagent-fidelity rule** (Medium + Full only): each artifact above must
-either (a) cite a specific section of the subagent's return that supports it
-(e.g. `architect-explorer §Touch-points row 2`), or (b) be explicitly marked
-`main-agent addition: <reason>` when you add a point the subagent did not
-raise. Silent divergence between subagent findings and your assembled
-artifacts is the #1 way pre-confirm reviews drift back to your own codebase
-guess. If you cannot cite a subagent source for a touch point, you have not
-yet earned the right to assert it — re-dispatch with a narrower question, or
-ask the user.
+At Medium and Full depth, each artifact above follows the subagent-fidelity rule in
+SKILL.md: cite the subagent section that supports it, or mark it `main-agent addition`.
 
 ### 2.4 Confirmation
 

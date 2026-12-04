@@ -42,8 +42,8 @@ Keep generic enough that prompts don't need to re-list. Example:
 
 ## Terminal Safety
 
-<!-- The list under Rules is the toolkit's: it copies <toolkit-root>/skills/work/rules/terminal-safety.md
-     verbatim, and the toolkit's release notes say when it changes. -->
+<!-- The list under Rules is the toolkit's: the build writes the same text into
+     <toolkit-root>/skills/work/rules/terminal-safety.md, and the toolkit's release notes say when it changes. -->
 
 These rules reach the main agent. They do not reach a toolkit agent (an agent with its own
 agent file does not receive this file); the toolkit agents that run commands read the same
